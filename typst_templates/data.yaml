@@ -1,0 +1,69 @@
+paystub:
+    company-name: "Velasquez Group"
+    company-address: "3355 S Las Vegas Blvd, Las Vegas, NV 89109"
+    employee-name: "William Mcgee"
+    employee-address: "801 Wu Points, Lake Emily, MA 48125"
+    employee-id: "EMP-777"
+    pay-period: "12/01/2024 - 12/15/2024"
+    pay-date: "12/20/2024"
+    earnings:
+        - desc: "Regular"
+          hours: 80
+          rate: 90.00
+          current: 7200.00
+          ytd: 172800.00
+    deductions:
+        - desc: "Federal Tax"
+          current: 900.00
+          ytd: 10800.00
+    current-gross: 7200.00
+    ytd-gross: 172800.00
+    current-net: 6300.00
+    ytd-net: 151200.00
+
+w2:
+    year: "2024"
+    ein: "98-7654321"
+    employer-name: "Velasquez Group"
+    employer-address: "3355 S Las Vegas Blvd, Las Vegas, NV 89109"
+    ssn: "XXX-XX-7777"
+    employee-name: "William Mcgee"
+    employee-address: "801 Wu Points, Lake Emily, MA 48125"
+    wages: "163,200.00"
+    fed-tax: "32,640.00"
+    ss-wages: "129,600.00"
+    ss-tax: "8,064.00"
+    med-wages: "125,280.00"
+    med-tax: "1,815.36"
+    ss-tips: ""
+    allocated-tips: ""
+    dep-care: ""
+    state: "MA"
+    state-id: "87654321"
+    state-wages: "160,000.00"
+    state-tax: "8,000.00"
+    local-wages: ""
+    local-tax: ""
+    locality: ""
+
+drivers_license:
+    state: "Massachusetts"
+    state-motto: "Ense petit placidam sub libertate quietem"
+    dl-class: "D"
+    dl-number: "123456789"
+    exp-date: "05/14/2028"
+    last-name: "MCGEE"
+    first-name: "WILLIAM"
+    address-line1: "801 WU POINTS"
+    address-line2: "LAKE EMILY, MA 48125"
+    dob: "05/14/1990"
+    sex: "M"
+    hair: "BRO"
+    eyes: "GRN"
+    height: '5''-11"'
+    weight: "185 lb"
+    iss-date: "05/14/2020"
+    restrictions: "NONE"
+    endorsements: "NONE"
+    donor: true
+    photo-path: "./w_mcgee.png"

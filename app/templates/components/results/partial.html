@@ -1,0 +1,8 @@
+<div class="processing-log markdown-output" id="results-sections">
+    {% for section in sections %}
+    <div class="section" id="stage-{{ section.stage }}">
+        <h3>{{ section.title }}</h3>
+        <div>{{ section.html | safe }}</div>
+    </div>
+    {% endfor %}
+</div>

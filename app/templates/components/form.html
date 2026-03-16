@@ -1,0 +1,109 @@
+<div class="card bg-base-100 shadow-xl">
+    <div class="card-body">
+        <h2 class="card-title text-2xl">Application Intake</h2>
+        <p class="text-base-content/70">Enter applicant details and upload supporting files.</p>
+        <div class="divider"></div>
+        
+        <form
+            class="space-y-4"
+            hx-post="/submit"
+            hx-target="#results-stream"
+            hx-swap="outerHTML"
+            hx-encoding="multipart/form-data"
+        >
+            <div class="form-control">
+                <label class="label" for="applicant-name">
+                    <span class="label-text font-semibold">Full Legal Name</span>
+                </label>
+                <input
+                    type="text"
+                    id="applicant-name"
+                    name="applicant_name"
+                    placeholder="John Jonathan Doe"
+                    class="input input-bordered w-full"
+                    required
+                />
+            </div>
+
+            <div class="form-control">
+                <label class="label" for="work-address">
+                    <span class="label-text font-semibold">Work Address</span>
+                </label>
+                <textarea
+                    id="work-address"
+                    name="work_address"
+                    placeholder="123 Corporate Blvd, Suite 400..."
+                    class="textarea textarea-bordered w-full"
+                    rows="2"
+                    required
+                ></textarea>
+            </div>
+
+            <div class="form-control">
+                <label class="label" for="property-address">
+                    <span class="label-text font-semibold">Mortgage Property Address</span>
+                </label>
+                <textarea
+                    id="property-address"
+                    name="property_address"
+                    placeholder="456 Residential Way..."
+                    class="textarea textarea-bordered w-full"
+                    rows="2"
+                    required
+                ></textarea>
+            </div>
+
+            <div class="form-control" x-data="filePicker()">
+                <label class="label">
+                    <span class="label-text font-semibold">Supporting Documents</span>
+                </label>
+                <p class="text-xs text-base-content/60 mb-2">
+                    Upload ID, W2s, and Bank Statements.
+                </p>
+
+                <div class="flex items-center gap-4">
+                    <label for="supporting-docs" class="btn btn-outline btn-sm">
+                        Browse Files...
+                    </label>
+                    <span x-show="files.length === 0" class="text-sm text-base-content/60">
+                        No files selected.
+                    </span>
+                    <span x-show="files.length > 0" class="text-sm font-medium" x-text="files.length + ' file(s) selected'"></span>
+                </div>
+
+                <input
+                    type="file"
+                    id="supporting-docs"
+                    name="supporting_docs"
+                    class="hidden"
+                    accept=".pdf,.jpg,.png"
+                    multiple
+                    @change="handleFileSelect"
+                />
+
+                <ul x-show="files.length > 0" class="space-y-2 mt-2">
+                    <template x-for="(file, index) in files" :key="index">
+                        <li class="flex items-center justify-between p-2 rounded-lg border border-base-300 bg-base-200">
+                            <div class="flex items-center gap-2 overflow-hidden">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0">
+                                    <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+                                    <polyline points="14 2 14 8 20 8"/>
+                                </svg>
+                                <span class="truncate text-sm" x-text="file.name"></span>
+                            </div>
+                            <button type="button" @click="removeFile(index)" class="btn btn-ghost btn-xs btn-circle">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+                                </svg>
+                            </button>
+                        </li>
+                    </template>
+                </ul>
+            </div>
+
+            <button type="submit" class="btn btn-primary w-full">
+                Process Application
+            </button>
+        </form>
+    </div>
+</div>

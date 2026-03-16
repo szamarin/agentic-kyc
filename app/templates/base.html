@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>KYC & Due Diligence Portal</title>
+
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link href="https://cdn.jsdelivr.net/npm/daisyui@4.7.2/dist/full.min.css" rel="stylesheet" type="text/css" />
+        <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+        <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+        <style>
+            .prose h2 { font-size: 1.5em; font-weight: 700; margin-top: 1.5em; margin-bottom: 0.75em; }
+            .prose h3 { font-size: 1.25em; font-weight: 600; margin-top: 1.25em; margin-bottom: 0.5em; }
+            .prose ul { list-style-type: disc; margin-left: 1.5em; margin-top: 0.5em; margin-bottom: 0.5em; }
+            .prose li { margin-top: 0.25em; margin-bottom: 0.25em; }
+            .prose p { margin-top: 0.5em; margin-bottom: 0.5em; }
+            .prose strong { font-weight: 600; }
+            .prose hr { margin-top: 1.5em; margin-bottom: 1.5em; border-top: 1px solid #e5e7eb; }
+            .prose table { width: 100%; border-collapse: collapse; margin: 1em 0; }
+            .prose th { background: #f3f4f6; padding: 0.5em; border: 1px solid #d1d5db; font-weight: 600; text-align: left; }
+            .prose td { padding: 0.5em; border: 1px solid #e5e7eb; }
+            .prose tbody tr:nth-child(even) { background: #f9fafb; }
+        </style>
+    </head>
+    <body class="bg-base-200 min-h-screen">
+        {% block content %}{% endblock %}
+
+        <script>
+            let eventSource;
+
+            function closeStream() {
+                if (eventSource) {
+                    eventSource.close();
+                    eventSource = null;
+                }
+            }
+
+            function startStream(requestId) {
+                closeStream();
+                if (!requestId) {
+                    return;
+                }
+
+                const sectionsTarget = document.getElementById("results-sections");
+
+                eventSource = new EventSource(`/stream/${requestId}`);
+
+                eventSource.addEventListener("partial", (event) => {
+                    const payload = JSON.parse(event.data);
+                    const stageId = `stage-${payload.stage}`;
+                    const section = document.createElement("div");
+                    section.className = "card bg-base-100 shadow-xl mb-4";
+                    section.id = stageId;
+
+                    const cardBody = document.createElement("div");
+                    cardBody.className = "card-body";
+
+                    const title = document.createElement("h3");
+                    title.className = "card-title";
+                    title.textContent = payload.title;
+                    cardBody.appendChild(title);
+
+                    const content = document.createElement("div");
+                    content.innerHTML = payload.html;
+                    cardBody.appendChild(content);
+
+                    section.appendChild(cardBody);
+
+                    const existing = document.getElementById(stageId);
+                    if (existing) {
+                        existing.replaceWith(section);
+                    } else if (sectionsTarget) {
+                        sectionsTarget.appendChild(section);
+                    }
+                });
+
+                eventSource.addEventListener("complete", () => {
+                    closeStream();
+                });
+
+                eventSource.addEventListener("error", (event) => {
+                    closeStream();
+                });
+            }
+
+            document.body.addEventListener("htmx:afterSwap", () => {
+                const streamElement = document.getElementById("results-stream");
+                if (streamElement && streamElement.dataset.requestId) {
+                    startStream(streamElement.dataset.requestId);
+                }
+            });
+
+            function filePicker() {
+                return {
+                    files: [],
+                    handleFileSelect(event) {
+                        this.files = Array.from(event.target.files || []);
+                    },
+                    removeFile(index) {
+                        this.files.splice(index, 1);
+                        const input = document.getElementById("supporting-docs");
+                        const dataTransfer = new DataTransfer();
+                        this.files.forEach((file) => dataTransfer.items.add(file));
+                        input.files = dataTransfer.files;
+                    },
+                };
+            }
+        </script>
+    </body>
+</html>
