@@ -1,55 +1,136 @@
-# KYC UI - Agent Integration Setup
+# KYC UI Setup Guide
+
+This guide focuses on getting the Rust Lambda application running locally with the required Terraform outputs and environment configuration.
+
+The primary application lives in `kyc-ui-lambda/`. The `app/` directory is an earlier Python prototype and is not the main runtime.
+
+For architecture, application behavior, testing details, and project structure, see [README.md](README.md).
 
 ## Prerequisites
 
-1. Deploy agents using Terraform:
+Before starting, make sure you have:
+
+- Rust
+- [Cargo Lambda](https://www.cargo-lambda.info/guide/installation.html)
+- Terraform
+- AWS credentials configured with access to Bedrock AgentCore resources
+
+## 1. Deploy Infrastructure
+
+From the repository root, deploy the required infrastructure and agents:
+
 ```bash
 cd terraform
 terraform init
 terraform apply
+cd ..
 ```
 
-2. Get agent ARNs from Terraform outputs:
+This creates the agent runtimes and other supporting infrastructure required by the app.
+
+## 2. Generate Local Environment Configuration
+
+From the repository root, run:
+
 ```bash
-terraform output
+make setup
 ```
 
-## Configuration
+This command:
 
-1. Copy `.env.example` to `.env`:
+- ensures Terraform is initialized
+- reads the Terraform outputs
+- generates a local `.env` file in the project root
+
+## 3. Build the Lambda UI
+
+```bash
+make build-ui
+```
+
+## 4. Run the Rust app locally
+
+```bash
+make watch-ui
+```
+
+This starts the Rust Lambda application locally for development.
+
+## What `make setup` Creates
+
+The generated `.env` file includes values like:
+
+```bash
+AWS_REGION=us-east-1
+KYC_AGENT_ARN=<terraform output>
+DOC_EXTRACTION_AGENT_ARN=<terraform output>
+PROPERTY_RESEARCH_AGENT_ARN=<terraform output>
+S3_BUCKET_NAME=<derived/generated value>
+```
+
+## Manual Environment Setup
+
+If you prefer to configure the environment manually, copy the example file and fill in the values from Terraform:
+
 ```bash
 cp .env.example .env
 ```
 
-2. Update `.env` with your Terraform outputs:
-```bash
-AWS_REGION=us-east-1
-KYC_AGENT_ARN=<kyc_agent_runtime_arn from terraform output>
-DOC_EXTRACTION_AGENT_ARN=<doc_extraction_agent_runtime_arn from terraform output>
-PROPERTY_RESEARCH_AGENT_ARN=<property_research_agent_runtime_arn from terraform output>
-S3_BUCKET_NAME=<bucket name from terraform>
-```
+Then update `.env` with the appropriate Terraform outputs.
 
-## Installation
+To inspect the outputs manually:
 
 ```bash
-make install
+cd terraform
+terraform output
+cd ..
 ```
 
-## Run
+## Common Commands
 
 ```bash
-make dev
+make setup        # Generate .env from Terraform outputs
+make build-ui     # Build the Rust UI Lambda artifact
+make watch-ui     # Run the Rust Lambda app locally
+make deploy       # Build and apply Terraform changes
+make clean        # Remove the local Python virtual environment, if created
 ```
 
-Open `http://127.0.0.1:8000`
+## Troubleshooting
 
-## How It Works
+### `.env` was not created
 
-The application invokes three agents in parallel:
+Make sure:
 
-1. **KYC Agent** - Gathers customer background information (credit, employment, sanctions)
-2. **Document Extraction Agent** - Extracts data from uploaded PDFs (ID, W2, bank statements)
-3. **Property Research Agent** - Researches property details from Clark County records
+- you are running commands from the repository root
+- `terraform apply` completed successfully
+- the required Terraform outputs exist
 
-Each agent runs independently and reports progress via Server-Sent Events (SSE).
+Try:
+
+```bash
+cd terraform
+terraform output
+cd ..
+make setup
+```
+
+### Missing agent ARN environment variables
+
+If the app reports missing values such as `KYC_AGENT_ARN`, regenerate the environment file:
+
+```bash
+make setup
+```
+
+### AWS permission issues
+
+If agent invocation fails with access errors, verify that your AWS credentials have permission to invoke the deployed Bedrock AgentCore runtimes.
+
+## Notes
+
+- `kyc-ui-lambda/` is the main application
+- `app/` is an earlier Python prototype and is not the primary runtime
+- `setup.sh` is only a compatibility wrapper around `make setup`
+- `.env` is local configuration and should not be committed
+- If setup behavior changes, `Makefile` is the primary source of truth

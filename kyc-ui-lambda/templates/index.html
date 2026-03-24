@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block content %}
+<main class="w-full px-4 md:px-8 xl:px-12 py-6">
+    {% include "components/header.html" %}
+
+    <div class="grid lg:grid-cols-12 gap-8">
+        <div class="lg:col-span-5">
+            {% include "components/form.html" %}
+        </div>
+        <div class="lg:col-span-7">
+            <div class="card bg-base-100 shadow-xl">
+                <div class="card-body overflow-x-auto">
+                    <h2 class="card-title text-2xl">Analysis & Reports</h2>
+                    <p class="text-base-content/70 mb-4">Automated diligence results will appear here.</p>
+                    <div id="results-container">
+                        <div id="results-stream">
+                            {% include "components/results/empty.html" %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+{% endblock content %}

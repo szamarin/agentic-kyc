@@ -83,8 +83,6 @@ async def invoke_kyc_agent(payload: dict[str, str]):
         )
 
     with MCP_CLIENT:
-        # instead of response = str(KYC_AGENT(payload["input"]))
-        # we will stream the response
         # async for event in KYC_AGENT.stream_async(payload["input"]):
         #     if "data" in event:
         #         yield event["data"]

@@ -1,6 +1,8 @@
-# KYC UI - SSR Application with Agent Integration
+# KYC UI - Rust Lambda UI with Agent Integration
 
-FastAPI + HTMX application for KYC (Know Your Customer) processing using AWS Bedrock AgentCore.
+Rust-based AWS Lambda UI for KYC (Know Your Customer) processing using AWS Bedrock AgentCore.
+
+The primary application lives in `kyc-ui-lambda/`. The `app/` directory is an earlier Python prototype and is not the main runtime.
 
 ## Architecture
 
@@ -14,10 +16,10 @@ Results stream to the UI in real-time via Server-Sent Events (SSE).
 
 ## Prerequisites
 
-- Python 3.12+
-- [uv](https://github.com/astral-sh/uv) package manager
+- Rust
+- [Cargo Lambda](https://www.cargo-lambda.info/guide/installation.html)
 - AWS account with Bedrock AgentCore access
-- Terraform (for agent deployment)
+- Terraform (for infrastructure deployment)
 
 ## Quick Start
 
@@ -31,51 +33,27 @@ terraform apply
 
 ### 2. Configure Environment
 
-Run the setup script to automatically extract terraform outputs:
+Use the setup workflow described in [SETUP.md](SETUP.md).
+
+The recommended command is:
 
 ```bash
-./setup.sh
+make setup
 ```
 
-Or manually create `.env` file:
+### 3. Build the Lambda UI
 
 ```bash
-cp .env.example .env
-# Edit .env with terraform output values
+make build-ui
 ```
 
-### 3. Install Dependencies
+### 4. Run the Rust app locally
 
 ```bash
-make install
+make watch-ui
 ```
 
-### 4. Run Development Server
-
-```bash
-make dev
-```
-
-Open `http://127.0.0.1:8000`
-
-## Manual Configuration
-
-If the setup script doesn't work, manually configure environment variables:
-
-```bash
-# Get terraform outputs
-cd terraform
-terraform output
-
-# Create .env file
-cat > .env << EOF
-AWS_REGION=us-east-1
-KYC_AGENT_ARN=<kyc_agent_runtime_arn from output>
-DOC_EXTRACTION_AGENT_ARN=<doc_extraction_agent_runtime_arn from output>
-PROPERTY_RESEARCH_AGENT_ARN=<property_research_agent_runtime_arn from output>
-S3_BUCKET_NAME=<bucket name from terraform>
-EOF
-```
+This starts the Rust Lambda application locally for development.
 
 ## Testing
 
@@ -93,71 +71,58 @@ python test_agents.py
 
 ### Test Full Application
 
-1. Start dev server: `make dev`
-2. Open browser to `http://127.0.0.1:8000`
-3. Fill in form:
-   - Applicant Name: "John Doe"
-   - Work Address: "123 Main St, Las Vegas, NV"
-   - Property Address: "2928 Coast Line Ct, Las Vegas, NV 89117"
-   - Upload PDF documents (optional)
-4. Submit and watch agents process in real-time
+1. Start the Rust Lambda app locally: `make watch-ui`
+2. Open the locally exposed endpoint for the Lambda runtime
+3. Fill in the form with applicant and property information
+4. Upload PDF documents if needed
+5. Submit and watch agents process in real-time
 
 ## Project Structure
 
 ```
 kyc-ui/
-├── app/
-│   ├── models/
-│   │   └── schemas.py              # Data models (AgentStatus, ProcessingStage)
-│   ├── routes/
-│   │   ├── application.py          # Main routes (form, submit, results)
-│   │   └── events.py               # SSE streaming endpoint
-│   ├── services/
-│   │   ├── agent_client.py         # Agent invocation logic (boto3)
-│   │   ├── pdf_processor.py        # PDF to image conversion
-│   │   ├── processing_client.py    # Orchestrates parallel agent execution
-│   │   ├── report_formatter.py     # JSON to HTML conversion
-│   │   └── state_manager.py        # In-memory state management
-│   ├── templates/                  # Jinja2 templates
-│   └── main.py                     # FastAPI app
+├── kyc-ui-lambda/                  # Main Rust Lambda application
+│   ├── src/
+│   │   ├── main.rs                 # Lambda entrypoint
+│   │   ├── routes.rs               # HTTP routing
+│   │   ├── processing.rs           # Orchestration for agent execution
+│   │   ├── agents.rs               # Agent invocation logic
+│   │   ├── pdf.rs                  # PDF processing
+│   │   ├── formatter.rs            # Report formatting
+│   │   ├── models.rs               # Shared models
+│   │   ├── state.rs                # Application state
+│   │   └── generic_handler.rs      # Generic Lambda handler support
+│   ├── templates/                  # HTML templates
+│   ├── assets/                     # Static assets
+│   ├── Cargo.toml                  # Rust package manifest
+│   └── README.md                   # Rust Lambda project notes
 ├── terraform/                      # Infrastructure as code
 ├── agent_code/                     # Agent implementations
+├── app/                            # Earlier Python prototype, not main app
 ├── .env.example                    # Environment variable template
-├── requirements.txt                # Python dependencies
-├── Makefile                        # Build commands
-├── setup.sh                        # Automated setup script
-└── test_agents.py                  # Agent test script
+├── Makefile                        # Build and setup commands
+├── setup.sh                        # Wrapper for make setup
+└── typst_templates/                # Sample and generated document templates
 ```
 
 ## How It Works
 
 ### Request Flow
 
-1. **User submits form** → FastAPI receives applicant info + optional PDFs
-2. **Background task spawned** → Three agents invoked in parallel via `asyncio.create_task()`
+1. **User submits form** → The Rust Lambda UI receives applicant info and optional PDFs
+2. **Processing begins** → Three agents are invoked in parallel
 3. **Agents process**:
    - KYC Agent: Streams text responses about applicant background
-   - Doc Extraction: Splits PDF into pages, extracts data from each page
-   - Property Research: Async task with polling, scrapes Clark County website
-4. **Results accumulate** → State manager stores results as agents complete
-5. **SSE streams updates** → Frontend receives real-time updates
-6. **UI updates** → Spinner → Checkmark for each agent, results displayed
+   - Doc Extraction: Splits PDF into pages and extracts structured data
+   - Property Research: Polls for property research results
+4. **Results accumulate** → Shared application state is updated as agents complete
+5. **UI updates** → Status and results are rendered back to the user
 
 ### Agent Invocation
 
-All agents use AWS Bedrock AgentCore runtime API via boto3:
+The main application invokes AWS Bedrock AgentCore runtimes from the Rust Lambda app in `kyc-ui-lambda/`.
 
-```python
-client = boto3.client("bedrock-agentcore", region_name=region)
-
-response = client.invoke_agent_runtime(
-    agentRuntimeArn=agent_arn,
-    runtimeSessionId=session_id,
-    payload=json.dumps(payload),
-    qualifier="DEFAULT",
-    runtimeUserId=user_id,
-)
-```
+The Python `app/` directory contains an earlier prototype and should not be treated as the primary implementation.
 
 ### PDF Processing
 
@@ -172,9 +137,11 @@ response = client.invoke_agent_runtime(
 ### Available Commands
 
 ```bash
-make install    # Install dependencies
-make dev        # Run dev server with hot reload
-make clean      # Remove virtual environment
+make setup        # Generate .env from Terraform outputs
+make build-ui     # Build the Rust Lambda UI artifact
+make watch-ui     # Run the Rust Lambda app locally
+make deploy       # Build and apply Terraform changes
+make clean        # Remove the Python virtual environment, if created
 ```
 
 ### Adding New Agents
@@ -190,7 +157,7 @@ make clean      # Remove virtual environment
 
 ### "KYC_AGENT_ARN not set"
 
-Ensure `.env` file exists and contains terraform outputs. Run `./setup.sh` to auto-generate.
+Ensure `.env` file exists and contains terraform outputs. Run `make setup` to auto-generate.
 
 ### "Error invoking agent: AccessDeniedException"
 
@@ -204,9 +171,9 @@ Ensure your AWS credentials have permission to invoke bedrock-agentcore agents:
 }
 ```
 
-### "No module named 'app'"
+### Confusion about `app/` vs `kyc-ui-lambda/`
 
-Run from project root directory, not from `app/` subdirectory.
+`kyc-ui-lambda/` is the main application. The `app/` directory is an earlier Python attempt and is not the primary runtime.
 
 ### PDF processing fails
 
@@ -235,8 +202,9 @@ For production deployment:
 
 ## Documentation
 
-- [SETUP.md](SETUP.md) - Detailed setup instructions
+- [SETUP.md](SETUP.md) - Local setup, environment generation, and common commands
 - [IMPLEMENTATION.md](IMPLEMENTATION.md) - Implementation details and architecture
+- [kyc-ui-lambda/README.md](kyc-ui-lambda/README.md) - Rust Lambda-specific notes
 - [Agent Code](agent_code/) - Individual agent implementations
 
 ## License

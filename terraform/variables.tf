@@ -15,3 +15,9 @@ variable "aws_region" {
 #   type        = string
 #   default     = "mcp_gateway_lambda"
 # }
+
+variable "ui_lambda_zip_path" {
+  description = "Path to the cargo-lambda build zip. Run 'make build-ui' first."
+  type        = string
+  default     = "../kyc-ui-lambda/target/lambda/bootstrap/bootstrap.zip"
+}

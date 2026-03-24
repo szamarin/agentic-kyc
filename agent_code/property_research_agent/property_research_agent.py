@@ -83,13 +83,14 @@ class CaptureHooks(HookProvider):
                 )
                 browser_input = BrowserInput(action=action)
                 try:
-                    browser_tool(browser_input)
+                    os.environ["STRANDS_BROWSER_SCREENSHOTS_DIR"] = self.screenshot_dir
+                    result = browser_tool(browser_input)
                     if os.path.exists(screenshot_path):
                         self.screenshot_paths.append(screenshot_path)
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except Exception as e:
+                    print(f"[DEBUG] screenshot error: {e}", flush=True)
+        except Exception as e:
+            print(f"[DEBUG] browser hook error: {e}", flush=True)
 
     def save_code(self, event: AfterToolInvocationEvent) -> None:
         try:
@@ -212,6 +213,7 @@ Use code interpreter to calculate annual tax (assessed value * 0.0056).
             "property_info": result.structured_output.model_dump(),
             "replay_url": replay_url,
             "code_url": code_url,
+            "code_content": "\n\n# " + "=" * 50 + "\n\n".join(capture_hooks.code_snippets) if capture_hooks.code_snippets else "",
             "status": "completed",
         }
 

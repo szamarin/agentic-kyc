@@ -34,3 +34,7 @@ output "secrets_manager_secret_arn" {
   value = aws_secretsmanager_secret.client_creds.arn
 }
 
+
+output "ui_cloudfront_url" {
+  value = module.ui_lambda.cloudfront_url
+}

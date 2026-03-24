@@ -1,0 +1,19 @@
+<div class="markdown-output">
+    {% if summary %}
+    <div class="section">
+        <h3>{{ summary.title }}</h3>
+        <div>{{ summary.html | safe }}</div>
+    </div>
+    {% endif %}
+    <hr />
+    <div class="processing-log">
+        {% for section in sections %}
+        {% if section.stage != "summary" %}
+        <div class="section" id="stage-{{ section.stage }}">
+            <h3>{{ section.title }}</h3>
+            <div>{{ section.html | safe }}</div>
+        </div>
+        {% endif %}
+        {% endfor %}
+    </div>
+</div>

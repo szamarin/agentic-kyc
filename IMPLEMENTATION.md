@@ -1,200 +1,291 @@
-# Agent Integration Implementation Summary
+# KYC UI Implementation Summary
 
 ## Overview
-Replaced placeholder report generation code with actual agent invocation logic that calls three deployed AgentCore agents in parallel.
 
-## Changes Made
+This repository is a hybrid system for KYC (Know Your Customer) processing built around:
 
-### 1. Infrastructure Updates
-**File: `terraform/outputs.tf`**
-- Added agent ARN outputs: `kyc_agent_runtime_arn`, `doc_extraction_agent_runtime_arn`, `property_research_agent_runtime_arn`
-- These ARNs are used by the app to invoke agents via boto3
+- a **Rust AWS Lambda UI application** in `kyc-ui-lambda/`
+- several **Python-based AgentCore agents** in `agent_code/`
+- **Terraform infrastructure** in `terraform/`
 
-### 2. Dependencies
-**File: `requirements.txt`**
-- Added `boto3==1.34.0` - AWS SDK for agent invocation
-- Added `pdfplumber==0.11.0` - PDF page extraction
-- Added `pillow==10.2.0` - Image processing
+The current primary application is the Rust Lambda app. The `app/` directory contains an earlier Python UI prototype and is no longer the main runtime.
 
-**File: `.env.example`**
-- Created environment variable template for agent ARNs and AWS configuration
+At a high level, the system collects applicant and property information, invokes multiple AgentCore agents, and renders results back to the user through the Rust UI.
 
-### 3. New Services
+## Current Architecture
 
-**File: `app/services/agent_client.py`**
-- `AgentClient` class with boto3 integration
-- Methods: `invoke_kyc_agent()`, `invoke_doc_extraction_agent()`, `invoke_property_research_agent()`
-- Handles IAM authentication with custom user ID headers
-- Implements streaming for KYC agent and polling for property research agent
+### Main Runtime
+The main application lives in:
 
-**File: `app/services/pdf_processor.py`**
-- `extract_pages_as_images()` function
-- Converts PDF pages to base64-encoded PNG images using pdfplumber
-- Returns list of base64 strings for document extraction agent
+- `kyc-ui-lambda/`
 
-**File: `app/services/report_formatter.py`**
-- `format_agent_output()` function
-- Converts agent JSON outputs to HTML
-- Handles different output formats for each agent type
+It is responsible for:
 
-### 4. Data Models
-**File: `app/models/schemas.py`**
-- Added `AgentStatus` enum: pending, running, complete, error
-- Added `AgentResult` model for tracking individual agent results
-- Kept existing `ProcessingStage` for backward compatibility
+- serving the UI
+- accepting form submissions and file uploads
+- invoking deployed AgentCore runtimes
+- formatting agent results for display
+- maintaining in-memory request state during processing
 
-### 5. Core Processing Logic
-**File: `app/services/processing_client.py`**
-- Completely rewritten to invoke real agents
-- Parallel execution using `asyncio.create_task()`
-- Three async methods: `_run_kyc_agent()`, `_run_doc_extraction()`, `_run_property_research()`
-- Streams results as agents complete
-- Handles errors per-agent (partial results on failure)
+### Agent Implementations
+The deployed agents live under:
 
-### 6. Route Updates
-**File: `app/routes/application.py`**
-- Updated `_run_processing()` to accept form data and uploaded files
-- Modified `/submit` endpoint to pass files to processing client
-- Updated `/results/{request_id}` to handle HTML content (not just markdown)
+- `agent_code/kyc_agent`
+- `agent_code/doc_extraction_agent`
+- `agent_code/property_research_agent`
+- `agent_code/consolidation_agent`
+- `agent_code/kyc_tools`
 
-**File: `app/routes/events.py`**
-- Updated SSE streaming to detect HTML vs markdown content
-- Prevents double-conversion of HTML
+These are Python-based components used for agent logic, local testing, packaging, and deployment.
 
-### 7. Templates
-**File: `app/templates/components/results/agent_status.html`**
-- New component for displaying agent progress
-- Shows spinner for running agents, checkmark for complete
-- Grid layout for three agents
+### Infrastructure
+Infrastructure is defined in:
 
-### 8. Documentation
-**File: `SETUP.md`**
-- Setup instructions for agent integration
-- Environment variable configuration
-- How the system works
+- `terraform/`
 
-**File: `test_agents.py`**
-- Test script for verifying agent invocations
-- Tests KYC and property research agents
-- Useful for debugging
+Terraform provisions the AgentCore runtimes and supporting resources, and exposes runtime ARNs and URLs through outputs used by local setup and deployment workflows.
 
-## How It Works
+## Key Implementation Areas
 
-### Request Flow
-1. User submits form with applicant info and optional PDF documents
-2. FastAPI creates request ID and spawns background task
-3. Background task launches three parallel agent invocations:
-   - **KYC Agent**: Streams text about applicant background
-   - **Doc Extraction Agent**: Processes each PDF page, returns JSON
-   - **Property Research Agent**: Async task with polling, returns property data
-4. Results accumulate in `state_manager` as agents complete
-5. SSE streams updates to frontend in real-time
-6. Frontend displays spinner → checkmark as each agent completes
+### 1. Terraform Outputs and Infrastructure Wiring
 
-### Agent Invocation Pattern
-```python
-# All agents use boto3 bedrock-agentcore client
-client = boto3.client("bedrock-agentcore", region_name=region)
+**Directory:** `terraform/`
 
-# Custom header for user ID
-def add_header(request, **kwargs):
-    request.headers.add_header("X-Amzn-Bedrock-AgentCore-Runtime-Custom-UserId", user_id)
+Terraform outputs now expose the runtime identifiers needed by the UI and setup flow, including:
 
-handler = client.meta.events.register_first("before-sign.bedrock-agentcore.InvokeAgentRuntime", add_header)
+- `kyc_agent_runtime_arn`
+- `doc_extraction_agent_runtime_arn`
+- `property_research_agent_runtime_arn`
+- `consolidation_agent_runtime_arn`
 
-# Invoke agent
-response = client.invoke_agent_runtime(
-    agentRuntimeArn=agent_arn,
-    runtimeSessionId=session_id,
-    payload=json.dumps(payload),
-    qualifier="DEFAULT",
-    runtimeUserId=user_id,
-)
+Additional outputs also exist for runtime URLs and UI deployment resources.
+
+These values are consumed locally through the generated `.env` file produced by `make setup`.
+
+## 2. Rust Lambda UI Application
+
+**Directory:** `kyc-ui-lambda/`
+
+This is the primary application runtime.
+
+### Main files
+
+- `kyc-ui-lambda/src/main.rs`
+  - bootstraps AWS SDK clients
+  - loads environment variables
+  - initializes templates
+  - constructs the Axum router
+  - runs either in Lambda mode or local server mode
+
+- `kyc-ui-lambda/src/routes.rs`
+  - defines the HTTP routes
+  - handles multipart form submission
+  - spawns background processing
+  - streams updates to the client using SSE events
+
+- `kyc-ui-lambda/src/processing.rs`
+  - orchestrates the application workflow
+  - emits placeholder/loading stages immediately
+  - runs KYC, document extraction, and property research in parallel
+  - invokes the consolidation agent after the first three complete
+  - stores progress and final stages in shared request state
+
+- `kyc-ui-lambda/src/agents.rs`
+  - contains the runtime invocation helpers for all agents
+  - invokes Bedrock AgentCore using the Rust AWS SDK
+  - handles polling for the property research agent when the agent returns `BUSY`
+
+- `kyc-ui-lambda/src/formatter.rs`
+  - formats agent output into HTML for display
+  - renders markdown-like text for KYC and consolidation output
+  - renders tables for extracted document data and property data
+  - fetches and embeds S3-hosted replay artifacts for property research results when available
+
+- `kyc-ui-lambda/src/pdf.rs`
+  - base64-encodes uploaded PDF bytes
+  - passes the encoded PDF to the document extraction agent
+  - the agent handles PDF splitting/rendering internally
+
+- `kyc-ui-lambda/src/models.rs`
+  - defines request-processing models such as `ProcessingStage`, `RequestStatus`, and `RequestState`
+
+- `kyc-ui-lambda/src/state.rs`
+  - provides a simple in-memory state manager keyed by request ID
+  - tracks progress and results while a request is in flight
+
+## 3. Agent Invocation Flow
+
+The application currently uses **four agents**:
+
+1. **KYC Agent**
+   - gathers applicant background information
+
+2. **Document Extraction Agent**
+   - processes uploaded PDFs and extracts structured data
+
+3. **Property Research Agent**
+   - researches property information and may return replay/code artifacts
+
+4. **Consolidation Agent**
+   - combines the outputs of the first three agents into a final analysis and recommendation
+
+### Invocation pattern
+
+The Rust UI invokes AgentCore runtimes using the AWS Rust SDK.
+
+General invocation flow:
+
+1. Build a JSON payload
+2. Call `invoke_agent_runtime`
+3. Parse the JSON response
+4. Format the results for UI display
+
+The property research agent uses a slightly different pattern:
+
+1. Submit an initial request with address and bucket name
+2. If the response is `BUSY`, poll using the returned `task_id`
+3. Continue until completion, failure, or timeout
+
+## 4. Request Processing Flow
+
+### End-to-end request flow
+
+1. User submits applicant info, property address, and optional supporting PDFs
+2. The Rust route handler parses multipart form data
+3. A request ID is created and request state is initialized
+4. The app immediately emits loading stages for all agents
+5. Three agents are run in parallel:
+   - KYC
+   - document extraction
+   - property research
+6. As each result completes, formatted HTML stages are pushed into request state
+7. After those three complete, the consolidation agent is invoked
+8. Final rendered output is streamed back to the client through SSE events
+9. Request state is marked complete
+
+## 5. Document Handling
+
+### Current behavior
+Uploaded PDF files are accepted by the Rust UI and passed to the document extraction agent as base64-encoded PDF content.
+
+This is an important change from the earlier Python prototype:
+
+- the old Python UI attempted to split PDF pages locally
+- the current Rust app delegates PDF splitting/rendering to the document extraction agent
+
+That means the Rust runtime does **not** perform per-page PDF rendering itself.
+
+## 6. Environment Configuration
+
+The app expects environment variables such as:
+
+- `KYC_AGENT_ARN`
+- `DOC_EXTRACTION_AGENT_ARN`
+- `PROPERTY_RESEARCH_AGENT_ARN`
+- `CONSOLIDATION_AGENT_ARN`
+- `S3_BUCKET_NAME`
+
+These are generated locally via:
+
+```sh
+make setup
 ```
 
-### PDF Processing
-1. User uploads PDF via form
-2. `extract_pages_as_images()` splits PDF into pages
-3. Each page converted to PNG and base64-encoded
-4. Each page sent to doc extraction agent separately
-5. Results aggregated and formatted as HTML
+`make setup` reads Terraform outputs and writes a local `.env` file at the repository root.
 
-## Environment Variables Required
+When running locally, the Rust app loads that `.env` file automatically.
 
-```bash
-AWS_REGION=us-east-1
-KYC_AGENT_ARN=arn:aws:bedrock-agentcore:REGION:ACCOUNT:runtime/kyc_agent_SUFFIX
-DOC_EXTRACTION_AGENT_ARN=arn:aws:bedrock-agentcore:REGION:ACCOUNT:runtime/doc_extraction_agent_SUFFIX
-PROPERTY_RESEARCH_AGENT_ARN=arn:aws:bedrock-agentcore:REGION:ACCOUNT:runtime/property_research_agent_SUFFIX
-S3_BUCKET_NAME=kyc-artifacts-SUFFIX
+## 7. Local Development Workflow
+
+The repository supports two major local workflows:
+
+### Rust UI workflow
+Used for the main application:
+
+```sh
+make build-ui
+make watch-ui
 ```
 
-Get these values from terraform outputs:
-```bash
-cd terraform
-terraform output
-```
+### Python environment workflow
+Used for Python agent development and local testing:
 
-## Testing
-
-### 1. Test Agent Invocation
-```bash
-# Set environment variables
-export AWS_REGION=us-east-1
-export KYC_AGENT_ARN=<from terraform output>
-export PROPERTY_RESEARCH_AGENT_ARN=<from terraform output>
-
-# Run test script
-python test_agents.py
-```
-
-### 2. Test Full Application
-```bash
-# Install dependencies
+```sh
 make install
-
-# Run dev server
-make dev
-
-# Open browser to http://127.0.0.1:8000
-# Submit form with test data
 ```
 
-## Error Handling
+The Python virtual environment is still needed because the agents are implemented in Python, even though the main UI runtime is Rust.
 
-- **Agent timeout**: Property research agent has 300s timeout (configurable)
-- **Partial failures**: If one agent fails, others continue and display results
-- **Missing files**: Doc extraction skipped if no files uploaded
-- **Invalid PDFs**: Returns empty list, doesn't crash processing
-- **Network errors**: Caught and displayed as error message in UI
+## 8. Error Handling
 
-## Next Steps / Future Improvements
+The current implementation includes several layers of resilience:
 
-1. **Add agent status indicators to UI**: Show spinner/checkmark for each agent in real-time
-2. **Improve error messages**: More specific error handling per agent
-3. **Add retry logic**: Retry failed agent invocations
-4. **Cache results**: Store completed reports for later retrieval
-5. **Add summary generation**: Combine all three agent outputs into unified summary
-6. **Progress tracking**: More granular progress updates (e.g., "Processing page 2 of 5")
-7. **File type validation**: Validate uploaded files before processing
-8. **Streaming doc extraction**: Stream results as each page completes (not just at end)
+- required form fields are validated before processing starts
+- non-PDF uploads are skipped by the document extraction flow
+- agent-specific errors are captured and rendered as error stages
+- property research polling times out after a fixed wait period
+- request state records completion and error conditions for SSE consumers
 
-## Files Modified
+If an individual agent fails, the request can still continue and produce partial output for the other completed agents.
 
-- `terraform/outputs.tf` - Added agent ARN outputs
-- `requirements.txt` - Added boto3, pdfplumber, pillow
-- `app/models/schemas.py` - Added AgentStatus, AgentResult
-- `app/services/processing_client.py` - Complete rewrite
-- `app/routes/application.py` - Updated to pass form data
-- `app/routes/events.py` - Updated SSE to handle HTML
+## 9. Historical Note on the Python UI
 
-## Files Created
+The repository still contains:
 
-- `.env.example` - Environment variable template
-- `app/services/agent_client.py` - Agent invocation logic
-- `app/services/pdf_processor.py` - PDF page extraction
-- `app/services/report_formatter.py` - JSON to HTML conversion
-- `app/templates/components/results/agent_status.html` - Agent status UI
-- `SETUP.md` - Setup instructions
-- `test_agents.py` - Agent test script
-- `IMPLEMENTATION.md` - This file
+- `app/`
+
+This directory was an earlier Python UI attempt and includes:
+
+- route handlers
+- state management
+- formatting logic
+- agent client code
+
+It is no longer the primary application path. It remains useful as historical reference and possibly for experimentation, but the active UI implementation is the Rust Lambda app in `kyc-ui-lambda/`.
+
+## Files and Directories of Interest
+
+### Main application
+- `kyc-ui-lambda/src/main.rs`
+- `kyc-ui-lambda/src/routes.rs`
+- `kyc-ui-lambda/src/processing.rs`
+- `kyc-ui-lambda/src/agents.rs`
+- `kyc-ui-lambda/src/formatter.rs`
+- `kyc-ui-lambda/src/pdf.rs`
+- `kyc-ui-lambda/src/models.rs`
+- `kyc-ui-lambda/src/state.rs`
+
+### Agent implementations
+- `agent_code/kyc_agent/`
+- `agent_code/doc_extraction_agent/`
+- `agent_code/property_research_agent/`
+- `agent_code/consolidation_agent/`
+- `agent_code/kyc_tools/`
+
+### Infrastructure and setup
+- `terraform/`
+- `Makefile`
+- `SETUP.md`
+- `README.md`
+
+## Testing Notes
+
+The current repository structure supports:
+
+- local Rust UI execution
+- local Python dependency installation for agent work
+- Terraform-based environment generation
+- deployed AgentCore runtime invocation
+
+Older references to a standalone `test_agents.py` script are no longer accurate and should not be used as the primary testing path unless such a script is reintroduced.
+
+## Summary
+
+The current implementation is best understood as:
+
+- **Rust for the main UI/runtime**
+- **Python for agents**
+- **Terraform for deployment and configuration**
+- **AgentCore runtimes for KYC, document extraction, property research, and consolidation**
+
+This replaces the earlier Python UI prototype as the main application path while preserving Python as an essential part of the overall system.

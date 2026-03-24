@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>KYC & Due Diligence Portal</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link href="https://cdn.jsdelivr.net/npm/daisyui@4.7.2/dist/full.min.css" rel="stylesheet" type="text/css" />
+        <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+        <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+        <link rel="stylesheet" href="/static/css/custom.css" />
+    </head>
+    <body class="bg-base-200 min-h-screen">
+        {% block content %}{% endblock content %}
+
+        <script>
+
+            // Handle form submit — POST /submit returns SSE stream directly
+            document.addEventListener("DOMContentLoaded", () => {
+                const form = document.getElementById("kyc-form");
+                if (!form) return;
+                form.addEventListener("submit", async (e) => {
+                    e.preventDefault();
+                    try {
+                        // Show empty results container immediately
+                        const target = document.getElementById("results-stream");
+                        if (target) {
+                            target.outerHTML = '<div id="results-stream"><div id="results-sections" class="space-y-4"></div></div>';
+                        }
+
+                        const formData = new FormData(form);
+                        const headers = {};
+                        let body = formData;
+
+                        if (!["localhost", "127.0.0.1"].includes(location.hostname)) {
+                            const r = new Response(formData);
+                            const contentType = r.headers.get("content-type");
+                            const buf = await r.arrayBuffer();
+                            const hashBuf = await crypto.subtle.digest("SHA-256", buf);
+                            headers["x-amz-content-sha256"] = Array.from(new Uint8Array(hashBuf))
+                                .map(b => b.toString(16).padStart(2, "0")).join("");
+                            headers["content-type"] = contentType;
+                            body = buf;
+                        }
+
+                        const resp = await fetch("/submit", { method: "POST", headers, body });
+                        const reader = resp.body.getReader();
+                        const decoder = new TextDecoder();
+                        let buffer = "";
+
+                        while (true) {
+                            const { done, value } = await reader.read();
+                            if (done) break;
+                            buffer += decoder.decode(value, { stream: true });
+                            const parts = buffer.split("\n\n");
+                            buffer = parts.pop();
+                            for (const part of parts) {
+                                let event = "message", data = "";
+                                for (const line of part.split("\n")) {
+                                    if (line.startsWith("event:")) event = line.slice(6).trim();
+                                    else if (line.startsWith("data:")) data = line.slice(5).trim();
+                                }
+                                if (!data) continue;
+                                if (event === "partial") {
+                                    const payload = JSON.parse(data);
+                                    const stageId = `stage-${payload.stage}`;
+                                    const section = document.createElement("div");
+                                    section.className = "card bg-base-100 shadow-xl mb-4";
+                                    section.id = stageId;
+                                    const cardBody = document.createElement("div");
+                                    cardBody.className = "card-body";
+                                    const title = document.createElement("h3");
+                                    title.className = "card-title";
+                                    title.textContent = payload.title;
+                                    cardBody.appendChild(title);
+                                    const content = document.createElement("div");
+                                    content.className = "markdown-output";
+                                    content.innerHTML = payload.html;
+                                    cardBody.appendChild(content);
+                                    section.appendChild(cardBody);
+                                    const sectionsTarget = document.getElementById("results-sections");
+                                    const existing = document.getElementById(stageId);
+                                    if (existing) existing.replaceWith(section);
+                                    else if (sectionsTarget) sectionsTarget.appendChild(section);
+                                }
+                            }
+                        }
+                    } catch (err) {
+                        console.error("Submit error:", err);
+                        const target = document.getElementById("results-stream");
+                        if (target) target.innerHTML = `<div class="alert alert-error"><span>Submit failed: ${err.message}</span></div>`;
+                    }
+                });
+            });
+
+            function filePicker() {
+                return {
+                    files: [],
+                    handleFileSelect(event) { this.files = Array.from(event.target.files || []); },
+                    removeFile(index) {
+                        this.files.splice(index, 1);
+                        const input = document.getElementById("supporting-docs");
+                        const dt = new DataTransfer();
+                        this.files.forEach(f => dt.items.add(f));
+                        input.files = dt.files;
+                    },
+                };
+            }
+        </script>
+    </body>
+</html>

@@ -262,3 +262,17 @@ resource "aws_secretsmanager_secret_version" "client_creds" {
     scope         = "kyc-mcp/access"
   })
 }
+
+# --- KYC UI Lambda + CloudFront ---
+
+module "ui_lambda" {
+  source = "./modules/ui_lambda"
+
+  kyc_agent_arn               = module.runtime_kyc_agent.agent_runtime_arn
+  doc_extraction_agent_arn    = module.runtime_doc_extraction_agent.agent_runtime_arn
+  property_research_agent_arn = module.runtime_property_research_agent.agent_runtime_arn
+  consolidation_agent_arn     = module.runtime_consolidation_agent.agent_runtime_arn
+  s3_bucket_name              = aws_s3_bucket.support_tools_artifacts.id
+  aws_region                  = data.aws_region.current.region
+  lambda_zip_path             = var.ui_lambda_zip_path
+}
